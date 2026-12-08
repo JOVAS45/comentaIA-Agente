@@ -16,7 +16,9 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY params.yaml ./
+COPY README.md ./
 COPY data ./data
+COPY docs ./docs
 COPY src ./src
 COPY api ./api
 

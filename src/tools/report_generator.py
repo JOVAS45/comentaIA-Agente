@@ -17,6 +17,7 @@ def generate_report(
     recommendations: list[dict],
     suggested_posts: list[str],
     execution: dict,
+    sources: list[dict] | None = None,
 ) -> dict:
     """Ensambla la respuesta estructurada completa del análisis agéntico."""
     return {
@@ -33,5 +34,6 @@ def generate_report(
         "recommendations": recommendations,
         "suggested_posts": suggested_posts,
         "execution": execution,
+        "sources": sources or [],
     }
 

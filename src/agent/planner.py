@@ -28,6 +28,11 @@ DEFAULT_STEPS_BY_ROUTE: dict[str, list[str]] = {
         "generate_strategy",
         "generate_report",
     ],
+    "project_docs": [
+        "retrieve_project_docs",
+        "answer_from_docs",
+        "generate_report",
+    ],
 }
 
 
@@ -44,6 +49,14 @@ def validate_and_normalize_plan(plan: AgentPlan, *, has_comments: bool) -> Agent
                 "Solo puedo ayudarte a analizar comentarios de ventas, detectar oportunidades "
                 "comerciales, identificar objeciones y proponer acciones de respuesta."
             ),
+        )
+
+    if route == "project_docs":
+        return AgentPlan(
+            route="project_docs",
+            reasoning=plan.reasoning,
+            steps=list(DEFAULT_STEPS_BY_ROUTE["project_docs"]),
+            follow_up_question=None,
         )
 
     if route == "needs_info" or not has_comments:

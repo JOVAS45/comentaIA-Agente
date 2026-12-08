@@ -1,12 +1,21 @@
 """Pruebas reproducibles de los 5 escenarios obligatorios del agente."""
 
+from threading import Event
+
+import pytest
 from fastapi.testclient import TestClient
 
 from api.agent import get_orchestrator
 from api.main import app
 from api.service import ModelService
 from src.agent.orchestrator import IntelligenceOrchestrator
-from src.agent.state import AgentPlan, StrategyOutput, StrategyRecommendation
+from src.agent.state import (
+    AnalysisCancelled,
+    AgentPlan,
+    ProjectDocAnswer,
+    StrategyOutput,
+    StrategyRecommendation,
+)
 from src.config import MODEL_PATH
 from tests.test_tools import DisconnectedModelService, FakeModelService
 
@@ -19,6 +28,12 @@ class FakeGeminiLLM:
 
     def plan(self, *, message: str, has_comments: bool, comment_count: int) -> AgentPlan:
         low = message.lower()
+        if "documentación del proyecto" in low or "patrones agénticos" in low:
+            return AgentPlan(
+                route="project_docs",
+                reasoning="La consulta solicita información documentada sobre el proyecto.",
+                steps=["retrieve_project_docs", "answer_from_docs", "generate_report"],
+            )
         if any(k in low for k in ("capital de francia", "receta", "clima", "chiste")):
             return AgentPlan(
                 route="out_of_scope",
@@ -67,6 +82,9 @@ class FakeGeminiLLM:
             suggested_posts=["Publicar tabla de precios, tallas disponibles y costos de envío."],
         )
 
+    def answer_from_documents(self, *, question: str, documents: list[dict]) -> ProjectDocAnswer:
+        return ProjectDocAnswer(answer=f"Respuesta respaldada por {len(documents)} fragmentos.")
+
 
 def _real_or_fake_model():
     if MODEL_PATH.exists():
@@ -75,6 +93,38 @@ def _real_or_fake_model():
         if svc.loaded:
             return svc
     return FakeModelService()
+
+
+def test_analisis_cancelado_no_inicia_planificacion():
+    cancellation_event = Event()
+    cancellation_event.set()
+    orch = IntelligenceOrchestrator(model_service=FakeModelService(), llm_service=FakeGeminiLLM())
+
+    with pytest.raises(AnalysisCancelled):
+        orch.run(
+            message="Analiza estos comentarios",
+            comments=["Quiero comprar uno"],
+            cancellation_event=cancellation_event,
+        )
+
+
+def test_consulta_documental_usa_rag_sin_comentarios():
+    orch = IntelligenceOrchestrator(model_service=FakeModelService(), llm_service=FakeGeminiLLM())
+    report = orch.run(
+        message="Según la documentación del proyecto, ¿qué patrones agénticos implementa el agente?",
+        comments=[],
+    )
+
+    assert report["status"] == "success"
+    assert report["route"] == "project_docs"
+    assert report["classification"] is None
+    assert report["sources"]
+    assert "rag" in report["execution"]["patterns"]
+    assert [step["tool"] for step in report["execution"]["tools_executed"]] == [
+        "retrieve_project_docs",
+        "answer_from_docs",
+        "generate_report",
+    ]
 
 
 def test_escenario_1_analisis_completo_valido():

@@ -33,10 +33,14 @@ export default function Live({ onTerminarSesion }) {
 
   const wsRef = useRef(null);
   const cargandoRef = useRef(false);
+  const solicitudActiva = useRef(null);
   const ultimoConteoRef = useRef(0);
   const ultimoTiempoRef = useRef(0);
 
-  useEffect(() => () => wsRef.current?.close(), []);
+  useEffect(() => () => {
+    wsRef.current?.close();
+    solicitudActiva.current?.abort();
+  }, []);
 
   // Alerta de ráfaga (8+ comentarios de una clase accionable en 60s)
   useEffect(() => {
@@ -66,25 +70,45 @@ export default function Live({ onTerminarSesion }) {
     }
 
     cargandoRef.current = true;
+    const controller = new AbortController();
+    solicitudActiva.current = controller;
     setAgenteCargando(true);
     setAgenteError("");
     ultimoConteoRef.current = listaComentarios.length;
 
     try {
-      const res = await api.agenteChat(consulta || PROMPT_DEFAULT, textosValidos);
+      const res = await api.agenteChat(consulta || PROMPT_DEFAULT, textosValidos, controller.signal);
+      if (solicitudActiva.current !== controller) return;
       setAgenteRes(res);
       setUltimaActualizacion(new Date().toLocaleTimeString());
       if (res.status === "error") {
         setAgenteError(res.summary || "Error al ejecutar el agente.");
       }
     } catch (e) {
-      setAgenteError(e.message);
+      if (solicitudActiva.current !== controller) return;
+      if (e.name !== "AbortError") setAgenteError(e.message);
     } finally {
-      ultimoTiempoRef.current = Date.now();
-      cargandoRef.current = false;
-      setAgenteCargando(false);
+      if (solicitudActiva.current === controller) {
+        solicitudActiva.current = null;
+        ultimoTiempoRef.current = Date.now();
+        cargandoRef.current = false;
+        setAgenteCargando(false);
+      }
     }
   }, []);
+
+  const cancelarAgente = () => {
+    const controller = solicitudActiva.current;
+    if (!controller) return;
+    solicitudActiva.current = null;
+    controller.abort();
+    cargandoRef.current = false;
+    ultimoConteoRef.current = comentarios.length;
+    ultimoTiempoRef.current = Date.now();
+    setAgenteCargando(false);
+    setAutoAgente(false);
+    setAgenteError("Análisis cancelado. Auto-IA pausada; puedes iniciar otro análisis.");
+  };
 
   // Auto-análisis periódico en vivo mientras entran comentarios reales de TikTok
   useEffect(() => {
@@ -151,6 +175,9 @@ export default function Live({ onTerminarSesion }) {
   const terminar = () => {
     try { wsRef.current?.send(JSON.stringify({ accion: "detener" })); } catch {}
     wsRef.current?.close();
+    solicitudActiva.current?.abort();
+    solicitudActiva.current = null;
+    cargandoRef.current = false;
     const resumen = {
       usuario: usuario.replace(/^@/, ""),
       iniciada: inicio,
@@ -333,8 +360,13 @@ export default function Live({ onTerminarSesion }) {
                   onClick={() => ejecutarAgente(comentarios, promptLive)}
                   disabled={agenteCargando || comentarios.length === 0}
                 >
-                  {agenteCargando ? "Analizando…" : "Analizar Live ahora"}
+                  Analizar Live ahora
                 </button>
+                {agenteCargando && (
+                  <button className="chip" onClick={cancelarAgente}>
+                    Cancelar análisis
+                  </button>
+                )}
               </div>
 
               {ultimaActualizacion && (

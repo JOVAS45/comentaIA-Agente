@@ -22,6 +22,8 @@ x-python: &python
   volumes:
     - ./artifacts:/app/artifacts
     - ./data:/app/data
+    - ./docs:/app/docs:ro
+    - ./README.md:/app/README.md:ro
     - ./params.yaml:/app/params.yaml:ro
     - ./src:/app/src:ro
     - ./api:/app/api:ro

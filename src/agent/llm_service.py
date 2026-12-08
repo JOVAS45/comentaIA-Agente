@@ -8,8 +8,8 @@ import time
 
 from pydantic import BaseModel, Field
 
-from src.agent.prompts import PLANNER_SYSTEM_PROMPT, STRATEGIST_SYSTEM_PROMPT
-from src.agent.state import AgentPlan, RouteType, StrategyOutput
+from src.agent.prompts import PLANNER_SYSTEM_PROMPT, RAG_SYSTEM_PROMPT, STRATEGIST_SYSTEM_PROMPT
+from src.agent.state import AgentPlan, ProjectDocAnswer, RouteType, StrategyOutput
 
 
 class LLMServiceError(RuntimeError):
@@ -116,4 +116,15 @@ class GeminiLLMService:
         }, ensure_ascii=False)
         parsed = self._generate_json(STRATEGIST_SYSTEM_PROMPT, user_prompt, StrategyOutput)
         return StrategyOutput.model_validate(parsed.model_dump())
+
+    def answer_from_documents(self, *, question: str, documents: list[dict]) -> ProjectDocAnswer:
+        user_prompt = json.dumps({
+            "question": question,
+            "documents": [
+                {"file": doc["file"], "section": doc["section"], "excerpt": doc["excerpt"]}
+                for doc in documents
+            ],
+        }, ensure_ascii=False)
+        parsed = self._generate_json(RAG_SYSTEM_PROMPT, user_prompt, ProjectDocAnswer)
+        return ProjectDocAnswer.model_validate(parsed.model_dump())
 

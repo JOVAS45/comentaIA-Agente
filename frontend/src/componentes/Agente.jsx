@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { metaDe } from "../clases.js";
 
@@ -34,6 +34,11 @@ const PRESETS = [
     mensaje: "¿Cuál es la capital de Francia y dame una receta de pasta?",
     comentarios: [],
   },
+  {
+    etiqueta: "5. Consultar documentación (RAG)",
+    mensaje: "Según la documentación del proyecto, ¿qué patrones agénticos implementa el agente?",
+    comentarios: [],
+  },
 ];
 
 const STATUS_META = {
@@ -53,6 +58,7 @@ export default function Agente({ sesion }) {
   const [logs, setLogs] = useState([]);
   const [error, setError] = useState("");
   const [copiado, setCopiado] = useState(null);
+  const solicitudActiva = useRef(null);
 
   const cargarMeta = () => {
     api.agenteEstado().then(setEstado).catch(() => {});
@@ -61,6 +67,7 @@ export default function Agente({ sesion }) {
 
   useEffect(() => {
     cargarMeta();
+    return () => solicitudActiva.current?.abort();
   }, []);
 
   const ejecutar = async () => {
@@ -70,26 +77,42 @@ export default function Agente({ sesion }) {
       return;
     }
     setError("");
+    const controller = new AbortController();
+    solicitudActiva.current = controller;
     setCargando(true);
     setResultado(null);
     try {
       let res;
       if (archivo) {
-        res = await api.agenteLote(archivo, msg);
+        res = await api.agenteLote(archivo, msg, controller.signal);
       } else {
         const lista = textoComentarios
           .split(/\r?\n/)
           .map((l) => l.trim())
           .filter(Boolean);
-        res = await api.agenteChat(msg, lista);
+        res = await api.agenteChat(msg, lista, controller.signal);
       }
+      if (solicitudActiva.current !== controller) return;
       setResultado(res);
       api.agenteLogs(8).then(setLogs).catch(() => {});
     } catch (e) {
-      setError(e.message);
+      if (solicitudActiva.current !== controller) return;
+      setError(e.name === "AbortError" ? "Análisis cancelado. Puedes iniciar otro." : e.message);
     } finally {
-      setCargando(false);
+      if (solicitudActiva.current === controller) {
+        solicitudActiva.current = null;
+        setCargando(false);
+      }
     }
+  };
+
+  const cancelar = () => {
+    const controller = solicitudActiva.current;
+    if (!controller) return;
+    solicitudActiva.current = null;
+    controller.abort();
+    setCargando(false);
+    setError("Análisis cancelado. Puedes iniciar otro.");
   };
 
   const usarPreset = (p) => {
@@ -119,7 +142,7 @@ export default function Agente({ sesion }) {
         <div>
           <h1 className="titulo-grande">ComentaVentaAI Intelligence</h1>
           <p className="subtexto">
-            Agente comercial con <strong>Planning</strong> + <strong>Tool Use</strong> (Gemini + modelo real del 1.er parcial).
+            Agente con <strong>Planning</strong> + <strong>Tool Use</strong> + <strong>RAG</strong> (Gemini + modelo real del 1.er parcial).
           </p>
         </div>
         {estado && (
@@ -193,17 +216,24 @@ export default function Agente({ sesion }) {
               id="agent-comments"
               value={textoComentarios}
               onChange={(e) => setTextoComentarios(e.target.value)}
-              placeholder="Pegá comentarios aquí, uno por línea (o dejalo vacío para probar solicitud incompleta)…"
+              placeholder="Pegá comentarios para un análisis comercial. Para consultar la documentación del proyecto con RAG, puedes dejarlo vacío."
               style={{ marginTop: 6, minHeight: 120 }}
             />
           )}
         </div>
 
         <div className="row-entre">
-          <button className="boton-primario" onClick={ejecutar} disabled={cargando || !mensaje.trim()}>
-            {cargando ? "Planificando y ejecutando…" : "Ejecutar agente"}
-          </button>
-          <span className="chico tenue">Máx. 200 comentarios · Patrones: Planning + Tool Use</span>
+          <div className="row">
+            <button className="boton-primario" onClick={ejecutar} disabled={cargando || !mensaje.trim()}>
+              {cargando ? "Planificando y ejecutando…" : "Ejecutar agente"}
+            </button>
+            {cargando && (
+              <button className="chip" onClick={cancelar}>
+                Cancelar análisis
+              </button>
+            )}
+          </div>
+          <span className="chico tenue">Máx. 200 comentarios · Patrones: Planning + Tool Use + RAG</span>
         </div>
 
         {error && <div className="error">{error}</div>}
@@ -259,10 +289,29 @@ function ResultadoAgente({ res, copiado, onCopiar }) {
             <span className="mono chico tenue">{res.analysis_id}</span>
             <span className="chip">Ruta: {res.route}</span>
           </div>
-          <span className="chico tenue">{res.comments_count} comentarios procesados</span>
+          <span className="chico tenue">
+            {res.route === "project_docs" ? "Consulta documental" : `${res.comments_count} comentarios procesados`}
+          </span>
         </div>
 
         <p style={{ marginTop: 12, fontSize: "1.02rem" }}>{res.summary}</p>
+
+        {res.sources?.length > 0 && (
+          <div className="card pad-chico" style={{ marginTop: 12, background: "var(--superficie-elev)" }}>
+            <h3>Fuentes recuperadas (RAG)</h3>
+            <div className="stack" style={{ gap: 10, marginTop: 8 }}>
+              {res.sources.map((source, idx) => (
+                <div key={`${source.file}-${source.section}-${idx}`}>
+                  <div className="row-entre">
+                    <strong className="chico">{source.file} · {source.section}</strong>
+                    <span className="chico tenue">Relevancia: {Math.round(source.score * 100)}%</span>
+                  </div>
+                  <p className="chico tenue" style={{ marginTop: 4 }}>{source.excerpt}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {res.classification?.distribution && (
           <div className="grid grid-5" style={{ marginTop: 14 }}>

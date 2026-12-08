@@ -5,7 +5,8 @@ async function pedir(ruta, opciones) {
   let resp;
   try {
     resp = await fetch(`/api${ruta}`, opciones);
-  } catch {
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
     throw new Error("No se pudo conectar con la API.");
   }
   const cuerpo = await resp.json().catch(() => ({}));
@@ -36,17 +37,18 @@ export const api = {
       body: JSON.stringify({ link }),
     }),
   agenteEstado: () => pedir("/v1/agent/status"),
-  agenteChat: (message, comments = []) =>
+  agenteChat: (message, comments = [], signal) =>
     pedir("/v1/agent/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, comments }),
+      signal,
     }),
-  agenteLote: (archivo, message) => {
+  agenteLote: (archivo, message, signal) => {
     const form = new FormData();
     form.append("archivo", archivo);
     form.append("message", message);
-    return pedir("/v1/analysis/batch", { method: "POST", body: form });
+    return pedir("/v1/analysis/batch", { method: "POST", body: form, signal });
   },
   agenteLogs: (limit = 10) => pedir(`/v1/agent/logs?limit=${limit}`),
 };

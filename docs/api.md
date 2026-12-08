@@ -121,6 +121,32 @@ Mensaje aceptado del cliente:
 {"accion": "detener"}
 ```
 
+## Agente Intelligence
+
+### `POST /api/v1/agent/chat`
+
+Ejecuta Planning y las herramientas del agente. Para análisis comercial se envían comentarios; para una pregunta sobre la aplicación se pueden omitir y Gemini selecciona la ruta documental `project_docs`.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/agent/chat \
+     -H "Content-Type: application/json" \
+     -d '{"message":"Según la documentación del proyecto, ¿qué patrones usa el agente?","comments":[]}'
+```
+
+La respuesta documental incluye `summary`, `route: "project_docs"`, `execution.patterns` con `rag` y `sources` con el archivo, sección y fragmento recuperados. Las fuentes se recuperan de `README.md`, `data/README.md` y `docs/*.md`; no se usa el corpus de comentarios como conocimiento factual.
+
+### `POST /api/v1/analysis/batch`
+
+Ejecuta el mismo agente usando un archivo `.csv` (columna `texto`) o `.txt` (una línea por comentario). Máximo 1 MB y 200 comentarios.
+
+### `GET /api/v1/agent/status`
+
+Indica la disponibilidad de Gemini y el clasificador, y los patrones disponibles.
+
+### `GET /api/v1/agent/logs?limit=20`
+
+Devuelve la traza reciente de rutas, herramientas, resultados y errores.
+
 ## Códigos de error
 
 | Código | Significado |
